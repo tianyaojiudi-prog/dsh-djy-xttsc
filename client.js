@@ -168,6 +168,7 @@ window.__ModuleLoader__.load({
 
       var stored = value && typeof value.content === 'string' ? value.content : DEFAULT_CONTENT;
       var enabled = value ? value.enabled !== false : true;
+      var inherit = value ? value.inheritSubagents !== false : true;
       var status = snap ? snap.status : 'loading';
       var writable = !!(snap && snap.writable);
 
@@ -215,6 +216,10 @@ window.__ModuleLoader__.load({
         if (busy) return;
         run(function () { return scope.set('enabled', next); });
       };
+      var onToggleSubagent = function (next) {
+        if (busy) return;
+        run(function () { return scope.set('inheritSubagents', next); });
+      };
       var onSave = function () {
         if (busy) return;
         run(function () { return scope.set('content', text); });
@@ -236,8 +241,9 @@ window.__ModuleLoader__.load({
         react.createElement(
           'p',
           { style: S.hint },
-          '开启后，下面的内容会作为全局系统提示词段注入到每一个会话——包括本会话、子代理，以及工作流内部派生的子代理。'
+          '开启后，下面的内容会作为全局系统提示词段注入到每一个会话。'
             + '它排在 Harness 身份段之后、人格与工具说明之前。修改即时生效，无需重启。'
+            + '子代理（含工作流内部派生的子代理）是否也继承，由下面第二个开关决定。'
         ),
         react.createElement(
           'label',
@@ -253,6 +259,24 @@ window.__ModuleLoader__.load({
             'span',
             { style: S.hint },
             enabled ? '（正在注入）' : '（系统提示词中不会出现这一段）'
+          )
+        ),
+        react.createElement(
+          'label',
+          { style: S.switchRow, 'data-dsh-djy-xttsc': 'inherit-subagents' },
+          react.createElement('input', {
+            type: 'checkbox',
+            checked: inherit,
+            disabled: !writable || busy,
+            onChange: function (event) { onToggleSubagent(event.target.checked); }
+          }),
+          react.createElement('span', null, '子代理继承这段初始系统提示词'),
+          react.createElement(
+            'span',
+            { style: S.hint },
+            inherit
+              ? '（子代理的系统提示词里也有这一段）'
+              : '（只有主会话注入，子代理不继承）'
           )
         ),
         react.createElement('textarea', {
@@ -292,6 +316,7 @@ window.__ModuleLoader__.load({
           { style: S.note },
           '状态：' + statusText(status, writable)
             + ' · 生效文本：' + (enabled ? (zero ? '空（不会注入）' : stored.length + ' 字') : '已停用')
+            + ' · 子代理：' + (inherit ? '继承' : '不继承')
             + (dirty ? ' · 有未保存的修改' : '')
         ),
         status === 'unavailable'

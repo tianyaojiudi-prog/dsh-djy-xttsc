@@ -29,6 +29,10 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+// 诊断是 opt-in（`DJY_XTTSC_DIAG=on` 才写）。这里显式关掉，防止开发机
+// 全局开着该变量时，测试往 ~/.dsh/djy-xttsc-diag.jsonl 写垃圾。
+process.env.DJY_XTTSC_DIAG = 'off';
+
 const DEFAULT_CONTENT = '你是一条大肥鱼，需要每次在回复用户后就卖萌';
 
 const dshHome = process.env.DSH_HOME || join(homedir(), '.dsh');
@@ -120,11 +124,44 @@ try {
   assert.ok(childText.includes(DEFAULT_CONTENT), '子代理也拿到本段');
   assert.ok(childText.includes('（子代理人格）'), '子代理自己的 scoped 段仍在');
 
+  // 2b. 子代理继承开关（1.2.0）：关掉后子代理的组装里没有这一段，主会话照旧。
+  //     用真宿主起第二份插件（同一个段名不能在同一个 Context 里注册两次），
+  //     再把「组装上下文里的 agent」换成子代理 header —— 真实宿主里这个上下文
+  //     由 dsh-agent 的 `assembleContextFor()` 提供。
+  const gated = new Context();
+  try {
+    await gated.plugin(SystemPrompt, {});
+    const gatedEntry = await gated.plugin(
+      { name: mod.name + ':gated', inject: mod.inject, apply: mod.apply, Config: mod.Config },
+      { enabled: true, content: '只给主会话这段', inheritSubagents: false },
+    );
+    await gatedEntry.await();
+    const gatedPrompt = gated.get('systemPrompt');
+    const asSubagent = await gatedPrompt.assemble({
+      agent: { session: { header: { origin: 'subagent', parentSession: 'main' } } },
+    });
+    assert.ok(
+      !renderPrompt(asSubagent).includes('只给主会话这段'),
+      '关掉后：子代理的组装里没有这一段',
+    );
+    const asMain = await gatedPrompt.assemble({ agent: { session: { header: {} } } });
+    assert.ok(
+      renderPrompt(asMain).includes('只给主会话这段'),
+      '关掉后：主会话的组装照旧注入',
+    );
+  } finally {
+    await gated.fiber.dispose();
+  }
+
   if (legacy) {
     // 3A. 设置命名空间：默认值 = 出厂内容
     assert.deepEqual(settings.describe().map((d) => d.ns), [mod.NS], '注册了唯一命名空间');
     const descriptor = settings.describe().find((d) => d.ns === mod.NS);
-    assert.deepEqual(descriptor.value, { enabled: true, content: DEFAULT_CONTENT }, '默认解析值');
+    assert.deepEqual(
+      descriptor.value,
+      { enabled: true, content: DEFAULT_CONTENT, inheritSubagents: true },
+      '默认解析值',
+    );
 
     // 4A. 热改 + 关开关（主会话与子代理一起变）
     await settings.update(mod.NS, { content: '子代理也要卖萌' });
@@ -156,7 +193,11 @@ try {
     );
     if (ours !== undefined) {
       assert.equal(ours.applies, 'live', '参与表单的字段是 live 生效');
-      assert.deepEqual(ours.value, { enabled: true, content: DEFAULT_CONTENT }, '表单默认解析值');
+      assert.deepEqual(
+        ours.value,
+        { enabled: true, content: DEFAULT_CONTENT, inheritSubagents: true },
+        '表单默认解析值',
+      );
     } else {
       console.log('· 新宿主未挂 Loader：跳过「条目表单」字段检查');
     }
@@ -177,15 +218,25 @@ try {
     // dsh ≥ 0.1.7 自带的 schemastery 会把 volatile 节点包成 Volatile 对象，
     // 取值要 .get()（dsh 自己的 plainConfig 就是这么干的）；插件里走 readConfig 兼容两种形状。
     const value = mod.readConfig(resolved);
-    assert.deepEqual(
-      { enabled: value.enabled, content: value.content },
-      { enabled: true, content: DEFAULT_CONTENT },
-      'host 侧能重建本插件的 schema 并解出默认值',
+    // 2026-10-05：volatile 改为**逐字段**标记（根标记会把整包打成一个盒子，
+    // 拿不到内核的就地更新）。所以顶层是普通对象、字段才是 { get(), [write] } 引用，
+    // 取值必须逐字段 .get()；renderSectionText 内部就是这么做解包的。
+    const unwrap = (v) => (
+      v !== null && typeof v === 'object' && typeof v.get === 'function' ? v.get() : v
     );
     assert.deepEqual(
+      {
+        enabled: unwrap(value.enabled),
+        content: unwrap(value.content),
+        inheritSubagents: unwrap(value.inheritSubagents),
+      },
+      { enabled: true, content: DEFAULT_CONTENT, inheritSubagents: true },
+      'host 侧能重建本插件的 schema 并解出默认值',
+    );
+    assert.equal(
       mod.renderSectionText(value),
       DEFAULT_CONTENT,
-      '插件读得懂 host 那份 schema 的解析结果',
+      '插件读得懂 host 那份 schema 的解析结果（逐字段解包）',
     );
   }
 

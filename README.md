@@ -25,7 +25,7 @@
 | dsh 版本 | 内容存哪 | 设置页在哪改 |
 |---|---|---|
 | **0.1.5 ～ 0.1.6** | 用户设置文件（`settings.yaml` 的 `dsh-djy-xttsc` 节） | 「大肥鱼指令」一页 |
-| **0.1.7 ～ 0.2.x**（含 0.2.0-rc.2） | profile 的 `cordis.patch.yml`（这条插件的 config 层） | 「大肥鱼指令」一页（走插件配置表单） |
+| **0.1.7 ～ 0.3.x**（含 0.2.0-rc.2、0.3.0-rc.2） | profile 的 `cordis.patch.yml`（这条插件的 config 层） | 「大肥鱼指令」一页（走插件配置表单） |
 
 两边由插件自己认：客户端半区按「哪个设置服务在」挑一条路挂设置页，宿主半区
 按 `settings.register` 在不在挑一条路读配置。**同一个版本里只会走一条**，
@@ -225,6 +225,8 @@ dsh plugin remove dsh-djy-xttsc
 
 ## 变更记录
 
+- **1.2.1** —— 兼容 dsh 0.3.x：放宽 `@deepseek-ai/dsh` peer 范围到 `>=0.1.5-rc.2 <0.4.0-0`。
+  0.3.0-rc.2 的 `systemPrompt.section`、`configForms` 与 `settings.section` 接口与现有代码一致，无需改动代码路径。
 - **1.2.0** —— 新增「子代理是否继承」开关：
   - `Config` 增加 `inheritSubagents`（默认 `true`，逐字段 volatile），
     设置页多一个复选框，写回同一条 profile patch，改完就地生效。
